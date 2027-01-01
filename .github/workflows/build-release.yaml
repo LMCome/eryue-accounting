@@ -1,0 +1,89 @@
+name: Build Release APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  BuildRelease:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Restore signing
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > android/release.keystore
+          {
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyPassword=$KEY_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "storeFile=release.keystore"
+          } > android/key.properties
+          ls -l android/release.keystore android/key.properties
+
+      - name: Build release APK
+        run: |
+          flutter pub get
+          flutter build apk --release
+
+      - name: Publish GitHub Release and update metadata
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION_LINE=$(grep '^version:' pubspec.yaml | awk '{print $2}')
+          VERSION=${VERSION_LINE%%+*}
+          CODE=${VERSION_LINE##*+}
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          cp "$APK" eryue-accounting.apk
+          SIZE=$(stat -c%s eryue-accounting.apk)
+          SHA256=$(sha256sum eryue-accounting.apk | cut -d' ' -f1)
+          TAG="app-v$VERSION"
+          NOTES_FILE=".github/update-notes.txt"
+          if [ -f "$NOTES_FILE" ]; then
+            NOTES=$(cat "$NOTES_FILE")
+          else
+            NOTES="稳定性与体验优化"
+          fi
+          if ! gh release create "$TAG" eryue-accounting.apk \
+            --title "贰月记账 v$VERSION" \
+            --notes "$NOTES" \
+            --latest; then
+            gh release upload "$TAG" eryue-accounting.apk --clobber
+            gh release edit "$TAG" --notes "$NOTES" || true
+          fi
+          jq -n --argjson code "$CODE" --arg name "$VERSION" --arg tag "$TAG" --arg asset "eryue-accounting.apk" --arg notes "$NOTES" --arg sha256 "$SHA256" --argjson size "$SIZE" \
+            '{versionCode: $code, versionName: $name, tag: $tag, asset: $asset, notes: $notes, sha256: $sha256, size: $size}' > "$RUNNER_TEMP/update.json"
+          TMP=$(mktemp -d)
+          cd "$TMP"
+          git init -q
+          git checkout -q -b update
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp "$RUNNER_TEMP/update.json" .
+          git add update.json
+          git commit -q -m "update metadata v$VERSION"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" update
+          cat update.json
