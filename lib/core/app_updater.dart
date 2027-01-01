@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'native_bridge.dart';
+import 'update_downloader.dart';
 
 /// GitHub 仓库与更新元数据地址（与 Clash 定制版相同的发布思路：
 /// Release 存 APK，update 分支的 update.json 存版本/说明/校验信息，国内走 gh-proxy 镜像）。
@@ -72,7 +73,7 @@ class UpdateInfo {
     );
   }
 
-  /// 与 Clash 版一致：先直连 GitHub Release，再走 ghproxy.net / gh-proxy.com 镜像。
+  /// 与 Clash 版一致：GitHub Release 直连 + ghproxy.net / gh-proxy.com 镜像，下载时自动探测最快线路。
   List<String> get downloadUrls {
     final path = '$kUpdateRepo/releases/download/$tag/${asset.isEmpty ? _assetName : asset}';
     return [
@@ -116,14 +117,6 @@ class AppUpdater {
     responseType: ResponseType.plain,
     validateStatus: (s) => s != null && s >= 200 && s < 300,
   ));
-
-  static Dio _downloadDio() => Dio(BaseOptions(
-        connectTimeout: const Duration(seconds: 10),
-        receiveTimeout: const Duration(seconds: 40),
-        sendTimeout: const Duration(seconds: 10),
-        followRedirects: true,
-        validateStatus: (s) => s != null && s >= 200 && s < 300,
-      ));
 
   static Future<UpdateInfo?> fetchMeta() async {
     for (final url in kUpdateMetaUrls) {
@@ -211,51 +204,41 @@ class AppUpdater {
     final dir = await _updateDir();
     final target = p.join(dir, 'eryue-accounting-${info.versionCode}.apk');
     final tmp = p.join(dir, 'download-${info.versionCode}.tmp');
-    Object? lastError;
-
-    for (final url in info.downloadUrls) {
-      try {
-        final tmpFile = File(tmp);
-        if (await tmpFile.exists()) await tmpFile.delete();
-        final dio = _downloadDio();
-        await dio.download(
-          url,
-          tmp,
-          deleteOnError: true,
-          options: Options(
-            headers: const {'User-Agent': 'eryue-accounting-updater', 'Accept-Encoding': 'identity'},
-          ),
-          onReceiveProgress: (received, total) {
-            final effectiveTotal = total > 0 ? total : info.size;
-            onProgress(received, effectiveTotal);
-          },
-        );
-        final downloaded = File(tmp);
-        if (!await downloaded.exists()) throw const UpdateException('下载文件不存在');
-        if (info.size > 0 && await downloaded.length() != info.size) {
-          throw const UpdateException('安装包大小不一致');
-        }
-        if (info.sha256.isNotEmpty) {
-          final actual = (await NativeBridge.sha256File(tmp) ?? '').toLowerCase();
-          if (actual != info.sha256) throw const UpdateException('安装包校验失败');
-        }
-        if (await NativeBridge.verifyApk(tmp, info.versionCode) != true) {
-          throw const UpdateException('安装包不是本应用的新版本');
-        }
-        final existing = File(target);
-        if (await existing.exists()) await existing.delete();
-        await downloaded.rename(target);
-        return target;
-      } catch (e) {
-        lastError = e;
-        try {
-          final f = File(tmp);
-          if (await f.exists()) await f.delete();
-        } catch (_) {}
+    try {
+      await UpdateDownloader.download(
+        urls: info.downloadUrls,
+        tmpPath: tmp,
+        expectedSize: info.size,
+        onProgress: onProgress,
+      );
+      final downloaded = File(tmp);
+      if (!await downloaded.exists()) throw const UpdateException('下载文件不存在');
+      if (info.size > 0 && await downloaded.length() != info.size) {
+        throw const UpdateException('安装包大小不一致');
       }
+      if (info.sha256.isNotEmpty) {
+        final actual = (await NativeBridge.sha256File(tmp) ?? '').toLowerCase();
+        if (actual != info.sha256) throw const UpdateException('安装包校验失败');
+      }
+      if (await NativeBridge.verifyApk(tmp, info.versionCode) != true) {
+        throw const UpdateException('安装包不是本应用的新版本');
+      }
+      final existing = File(target);
+      if (await existing.exists()) await existing.delete();
+      await downloaded.rename(target);
+      return target;
+    } on UpdateDownloadException catch (e) {
+      throw UpdateException(e.message);
+    } on UpdateException {
+      rethrow;
+    } catch (_) {
+      throw const UpdateException('下载失败，请检查网络后点击重试');
+    } finally {
+      try {
+        final f = File(tmp);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
     }
-    if (lastError is UpdateException) throw lastError;
-    throw const UpdateException('下载失败，请检查网络后点击重试');
   }
 
   static Future<void> savePending(UpdateInfo info, String path) async {
