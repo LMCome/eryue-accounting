@@ -1,10 +1,14 @@
 allprojects {
+    val isCi = System.getenv("GITHUB_ACTIONS") == "true"
+    val flutterStorageUrl = System.getenv("FLUTTER_STORAGE_BASE_URL") ?: "https://storage.googleapis.com"
     repositories {
-        maven { url = uri("https://maven.aliyun.com/repository/google") }
-        maven { url = uri("https://maven.aliyun.com/repository/public") }
-        maven { url = uri("https://storage.flutter-io.cn/download.flutter.io") }
+        if (!isCi) {
+            maven { url = uri("https://maven.aliyun.com/repository/google") }
+            maven { url = uri("https://maven.aliyun.com/repository/public") }
+        }
         google()
         mavenCentral()
+        maven { url = uri("$flutterStorageUrl/download.flutter.io") }
     }
 }
 
