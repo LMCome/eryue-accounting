@@ -74,6 +74,16 @@ void main() {
       expect(pickAutoBookCategory(cats, '其他支出')?.id, 'c2');
     });
 
+    test('prefers 资金往来 top-level expense category for personal transfers', () {
+      final cats = [
+        _cat('c1', '餐饮', 'EXPENSE'),
+        _cat('c2', '其他支出', 'EXPENSE'),
+        _cat('c3', '资金往来', 'EXPENSE'),
+        _cat('i1', '资金往来', 'INCOME'),
+      ];
+      expect(pickAutoBookCategory(cats, '资金往来')?.id, 'c3');
+    });
+
     test('falls back to 其他支出, then first expense, never income when expense exists', () {
       final cats = [
         _cat('i1', '生活费', 'INCOME'),

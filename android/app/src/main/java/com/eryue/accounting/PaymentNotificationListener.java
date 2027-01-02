@@ -24,7 +24,7 @@ public class PaymentNotificationListener extends NotificationListenerService {
     private static final String[] LOG_STRONG_KEYWORDS = {
             "支付成功", "付款成功", "已支付", "已付款", "实付", "支出", "消费", "扣款", "交易提醒", "交易成功",
             "付款金额", "支付金额", "交易金额", "订单支付", "退款", "收款到账", "待支付", "待付款", "支付失败",
-            "付款失败", "订单已支付", "订单支付成功"
+            "付款失败", "订单已支付", "订单支付成功", "转账", "转账成功", "你发起了一笔转账"
     };
 
     @Override

@@ -11,7 +11,8 @@ import java.util.regex.Pattern;
 
 /**
  * 纯 Java 的支付通知解析器（不依赖 Android），支持微信、支付宝、云闪付、京东、淘宝、淘宝闪购。
- * 目标：支付成功通知 -> 金额（分）、商户、建议分类、付款账户；收款/退款/转账/红包/物流/营销等一律不记。
+ * 目标：支付成功/对外转账通知 -> 金额（分）、商户/收款人、建议分类、付款账户；
+ * 收款、向你转账、退款、红包、物流、营销、理财转入转出等不记。
  */
 public final class PaymentParser {
     private PaymentParser() {}
@@ -40,14 +41,15 @@ public final class PaymentParser {
 
     private static final String[] COMMON_EXCLUDE = {
             "收款到账", "收款成功", "成功收款", "已收款", "收款码", "收款二维码", "二维码收款", "收钱码", "向你付款",
-            "向你转账", "收到转账", "已收钱", "待收款", "发起收款", "群收款", "AA收款",
+            "向你转账", "收到转账", "收到一笔转账", "已收钱", "待收款", "发起收款", "群收款", "AA收款",
+            "给你转账", "转给你", "转账给你", "向我转账", "给我转账", "转给我", "转账给我",
             "退款", "退回", "已退", "申请退", "退货",
             "红包", "领取了", "抢红包",
             "提现", "转入", "转出", "理财通", "零钱通转入", "零钱通转出",
             "还款成功", "信用卡还款", "白条还款", "金条还款", "花呗还款", "借呗还款", "自动还款", "账单还款",
             "验证码", "支付失败", "付款失败", "交易失败", "待支付", "待付款", "未支付", "未付款", "取消支付",
             "订单取消", "订单关闭", "交易关闭", "已取消",
-            "消费券", "优惠券", "领券", "立减金", "收益", "利息", "分红", "工资", "到账", "转账"
+            "消费券", "优惠券", "领券", "立减金", "收益", "利息", "分红", "工资", "到账"
     };
 
     private static final String[] PROMO_EXCLUDE = {
@@ -79,6 +81,11 @@ public final class PaymentParser {
     private static final Pattern PAY_TO = Pattern.compile("向\\s*([^\\s，,。;；\\n]{1,24}?)\\s*(?:付款|支付)");
     private static final Pattern PAY_AT = Pattern.compile("在\\s*([^\\s，,。;；\\n]{1,24}?)\\s*(?:消费|付款|支付)");
     private static final Pattern PAY_TO_ALT = Pattern.compile("付款给\\s*([^\\s，,。;；\\n]{1,24})");
+    // 对外个人转账：只认“发起/已向某人转账/转账给某人/转账成功”等支出方向，收款方向已在排除词中拦截。
+    private static final Pattern TRANSFER_INITIATED = Pattern.compile("你?发起了一笔转账");
+    private static final Pattern TRANSFER_TO_NAME = Pattern.compile("(?:向|给)\\s*([^\\s，,。;；\\n¥￥]{1,24}?)\\s*转账");
+    private static final Pattern TRANSFER_TO_ALT = Pattern.compile("(?:转账给|转给)\\s*([^\\s，,。;；\\n¥￥]{1,24})");
+    private static final Pattern TRANSFER_TARGET_LABEL = Pattern.compile("(?:转账对象|对方|好友|收款方)\\s*[:：]?\\s*([^\\s，,。;；\\n¥￥]{1,24})");
     private static final Pattern MERCHANT_LABEL = Pattern.compile(
             "(?:交易对象|收款方|商户名称|商户|商家名称|商家|商品名称|商品说明|商品|店铺名称|店铺)\\s*[:：]?\\s*([^\\s，,。;；\\n]{1,30})");
     private static final Pattern PLATFORM_MERCHANT = Pattern.compile("([\\u4e00-\\u9fa5A-Za-z0-9]{1,12}平台商户)");
@@ -243,14 +250,16 @@ public final class PaymentParser {
                     || normalized.contains("微信支付凭证") || t.contains("服务通知") || ch.contains("wxpay") || ch.contains("wechatpay")
                     || t.startsWith("已支付") || t.startsWith("支付成功") || t.startsWith("付款成功")
                     || t.startsWith("付款金额") || t.startsWith("支付金额")
-                    || normalized.contains("使用零钱通支付") || (normalized.contains("收单机构") && normalized.contains("财付通"));
-            // 仅处理能确认是微信支付通知的文本，避免把普通聊天里“已支付¥10”误当交易
+                    || normalized.contains("使用零钱通支付") || (normalized.contains("收单机构") && normalized.contains("财付通"))
+                    || normalized.contains("你发起了一笔转账");
+            // 仅处理能确认是微信支付通知（或微信转账卡片通知）的文本，避免把普通聊天里“已支付¥10”误当交易
             if (!wechatNotice) {
                 p.reason = "非微信支付通知";
                 return p;
             }
         }
 
+        boolean outgoingTransfer = isPaymentSourcePackage(pkg) && hasOutgoingTransferCue(normalized);
         boolean hasPayTo = PAY_TO.matcher(normalized).find();
         boolean hasPayAt = PAY_AT.matcher(normalized).find();
         boolean hasPayToAlt = PAY_TO_ALT.matcher(normalized).find();
@@ -258,8 +267,8 @@ public final class PaymentParser {
         if (shopping) {
             cue = containsAny(normalized, SHOPPING_CUES);
         } else {
-            cue = hasPayTo || hasPayAt || hasPayToAlt || containsAny(normalized, EXPENSE_CUES) || USE_PAY.matcher(normalized).find()
-                    || normalized.contains("收款方") || normalized.contains("商户");
+            cue = outgoingTransfer || hasPayTo || hasPayAt || hasPayToAlt || containsAny(normalized, EXPENSE_CUES)
+                    || USE_PAY.matcher(normalized).find() || normalized.contains("收款方") || normalized.contains("商户");
         }
         if (!cue) {
             p.reason = "未识别到支付动词";
@@ -272,15 +281,23 @@ public final class PaymentParser {
             return p;
         }
 
-        String merchant = extractMerchant(normalized, t, defaultMerchant);
+        String defaultTransferMerchant = "微信支付".equals(sourceName) ? "微信转账" : sourceName + "转账";
+        String merchant = outgoingTransfer
+                ? extractTransferMerchant(normalized, t, defaultTransferMerchant)
+                : extractMerchant(normalized, t, defaultMerchant);
         String method = extractMethod(normalized);
         String accountName = resolveAccount(normalized, method, sourceName, defaultAccount);
-        String categoryInput = merchant + " " + normalized;
-        if (shopping) {
-            categoryInput = categoryInput.replace("淘宝闪购", " ").replace("淘宝", " ").replace("饿了么", " ")
-                    .replace("闪购", " ").replace("京东金融", " ").replace("京东", " ");
+        String category;
+        if (outgoingTransfer) {
+            category = "资金往来";
+        } else {
+            String categoryInput = merchant + " " + normalized;
+            if (shopping) {
+                categoryInput = categoryInput.replace("淘宝闪购", " ").replace("淘宝", " ").replace("饿了么", " ")
+                        .replace("闪购", " ").replace("京东金融", " ").replace("京东", " ");
+            }
+            category = classifyCategory(categoryInput, defaultCategory);
         }
-        String category = classifyCategory(categoryInput, defaultCategory);
 
         p.payment = true;
         p.expense = true;
@@ -289,8 +306,41 @@ public final class PaymentParser {
         p.note = merchant.isEmpty() ? defaultMerchant : merchant;
         p.accountName = accountName;
         p.categoryName = category;
-        p.reason = "支付通知";
+        p.reason = outgoingTransfer ? "转账通知" : "支付通知";
         return p;
+    }
+
+    private static boolean hasOutgoingTransferCue(String normalized) {
+        if (normalized == null || normalized.isEmpty()) return false;
+        return TRANSFER_INITIATED.matcher(normalized).find()
+                || TRANSFER_TO_NAME.matcher(normalized).find()
+                || TRANSFER_TO_ALT.matcher(normalized).find()
+                || normalized.contains("转账成功")
+                || normalized.contains("成功转账")
+                || normalized.contains("已转账");
+    }
+
+    private static String extractTransferMerchant(String normalized, String title, String fallback) {
+        Matcher label = TRANSFER_TARGET_LABEL.matcher(normalized);
+        if (label.find()) {
+            String m = cleanMerchant(label.group(1));
+            if (m != null) return m;
+        }
+        Matcher to = TRANSFER_TO_NAME.matcher(normalized);
+        if (to.find()) {
+            String m = cleanMerchant(to.group(1));
+            if (m != null) return m;
+        }
+        Matcher alt = TRANSFER_TO_ALT.matcher(normalized);
+        if (alt.find()) {
+            String m = cleanMerchant(alt.group(1));
+            if (m != null) return m;
+        }
+        if (!title.isEmpty() && !isGenericTitle(title)) {
+            String m = cleanMerchant(title);
+            if (m != null) return m;
+        }
+        return fallback;
     }
 
     public static Parsed parseWechat(String title, String text, String bigText, String lines, String channelId) {
