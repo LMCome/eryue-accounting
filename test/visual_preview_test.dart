@@ -21,6 +21,7 @@ import 'package:eryue_accounting/features/followups/followups_page.dart';
 import 'package:eryue_accounting/features/health/health_page.dart';
 import 'package:eryue_accounting/features/health/health_v2_view.dart';
 import 'package:eryue_accounting/features/import/bill_import_page.dart';
+import 'package:eryue_accounting/features/notifications/notification_drafts_page.dart';
 import 'package:eryue_accounting/features/receipt/receipt_page.dart';
 import 'package:eryue_accounting/features/recurring/recurring_page.dart';
 import 'package:eryue_accounting/features/reimbursements/reimbursements_page.dart';
@@ -368,6 +369,59 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     await expectLater(find.byType(MainShell), matchesGoldenFile('goldens/settings.png'));
+  });
+
+  testWidgets('auto-book', (tester) async {
+    const channel = MethodChannel('eryue/native');
+    final logs = [
+      {
+        'capturedAtMs': DateTime(2027, 1, 2, 12, 30).millisecondsSinceEpoch,
+        'title': '',
+        'raw': '微信支付 已支付¥12.50 收款方：星巴克 支付方式：零钱通',
+        'status': 'booked',
+        'reason': '已自动记账',
+        'amountCents': 1250,
+        'merchant': '星巴克',
+        'categoryName': '餐饮',
+      },
+      {
+        'capturedAtMs': DateTime(2027, 1, 2, 11, 8).millisecondsSinceEpoch,
+        'title': '微信支付',
+        'raw': '微信支付 支付成功 ¥32.00',
+        'status': 'skipped',
+        'reason': '重复通知，已忽略',
+        'amountCents': 3200,
+        'merchant': '微信支付',
+        'categoryName': '其他支出',
+      },
+      {
+        'capturedAtMs': DateTime(2027, 1, 1, 20, 15).millisecondsSinceEpoch,
+        'title': '微信支付',
+        'raw': '微信支付 收款到账¥50.00',
+        'status': 'ignored',
+        'reason': '排除词:收款到账',
+        'amountCents': 0,
+        'merchant': '',
+        'categoryName': '',
+      },
+    ];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'isNotificationAccessEnabled':
+          return true;
+        case 'isAutoBookEnabled':
+          return true;
+        case 'getNotificationDrafts':
+          return '[]';
+        case 'getAutoBookLogs':
+          return jsonEncode(logs);
+      }
+      return null;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    await _pumpPage(tester, const NotificationDraftsPage());
+    await tester.pump(const Duration(milliseconds: 100));
+    await expectLater(find.byType(NotificationDraftsPage), matchesGoldenFile('goldens/auto_book_page.png'));
   });
 
   testWidgets('login', (tester) async {

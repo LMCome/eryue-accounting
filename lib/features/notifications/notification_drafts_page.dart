@@ -199,7 +199,7 @@ class _NotificationDraftsPageState extends State<NotificationDraftsPage> with Wi
                             children: [
                               Text('微信支付自动入账', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
                               SizedBox(height: 2),
-                              Text('记入零钱通 · 按商户自动分类 · 可撤销', style: TextStyle(fontSize: 11.5)),
+                              Text('记入零钱通 · 自动分类', style: TextStyle(fontSize: 11.5)),
                             ],
                           ),
                         ),
@@ -296,7 +296,9 @@ class _NotificationDraftsPageState extends State<NotificationDraftsPage> with Wi
     final captured = capturedMs == null ? null : DateTime.fromMillisecondsSinceEpoch(capturedMs);
     final (color, badge) = _logBadge(status);
     final headline = rawTitle.isNotEmpty ? rawTitle : (merchant.isNotEmpty ? merchant : '微信支付');
-    final detail = merchant.isNotEmpty && merchant != headline ? '$merchant${category.isEmpty ? '' : ' · $category'}' : reason;
+    final detail = merchant.isNotEmpty && merchant != headline
+        ? '$merchant${category.isEmpty ? '' : ' · $category'}'
+        : ((status == 'booked' || status == 'updated') && category.isNotEmpty ? category : reason);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: SoftCard(

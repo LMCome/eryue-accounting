@@ -152,24 +152,25 @@ public final class PaymentParser {
         String s = normalizeWidth(raw);
         List<Pattern> labeled = Arrays.asList(LABELED_CURRENCY, LABELED_YUAN);
         for (Pattern pattern : labeled) {
-            Long value = firstValidAmount(pattern, s);
+            Long value = firstValidAmount(pattern, s, false);
             if (value != null) return value;
         }
         List<Pattern> generic = Arrays.asList(CURRENCY_AMOUNT, YUAN_AMOUNT);
         for (Pattern pattern : generic) {
-            Long value = firstValidAmount(pattern, s);
+            Long value = firstValidAmount(pattern, s, true);
             if (value != null) return value;
         }
         return 0L;
     }
 
-    private static Long firstValidAmount(Pattern pattern, String s) {
+    private static Long firstValidAmount(Pattern pattern, String s, boolean checkPrefix) {
         Matcher m = pattern.matcher(s);
         while (m.find()) {
             if (m.group(1) == null) continue;
             int start = m.start();
+            String gap = s.substring(start, Math.min(m.start(1), s.length())).replaceAll("\\s+", "");
             String prefix = s.substring(Math.max(0, start - 10), start).replaceAll("\\s+", "");
-            if (containsAny(prefix, AMOUNT_BAD_PREFIX)) continue;
+            if (containsAny(gap, AMOUNT_BAD_PREFIX) || (checkPrefix && containsAny(prefix, AMOUNT_BAD_PREFIX))) continue;
             try {
                 BigDecimal yuan = new BigDecimal(m.group(1));
                 if (yuan.compareTo(BigDecimal.ZERO) <= 0 || yuan.compareTo(new BigDecimal("10000000")) > 0) continue;
