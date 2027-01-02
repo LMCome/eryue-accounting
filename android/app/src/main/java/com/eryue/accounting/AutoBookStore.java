@@ -179,6 +179,12 @@ public final class AutoBookStore {
     }
 
     public static synchronized JSONObject markBooked(Context context, String draftId) {
+        JSONObject existing = findRecord(context, draftId);
+        if (existing != null) {
+            String status = existing.optString("status", "");
+            // 写入期间用户已点撤销：保留 undo_requested/undone，交给 Dart 第二轮撤销删除刚写入的交易
+            if ("undo_requested".equals(status) || "undone".equals(status)) return existing;
+        }
         return updateStatus(context, draftId, "booked", "");
     }
 

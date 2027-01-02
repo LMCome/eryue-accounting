@@ -205,17 +205,19 @@ void main() {
       expect(saved!.categoryId, 'cat_other');
 
       var changed = false;
+      final undoQueue = <Map<String, dynamic>>[
+        {'id': 'd1', 'txId': 't1'},
+      ];
       final result = await drainAutoBookQueue(
         repo: repo,
         getPendingSaves: () async => const [],
-        getPendingUndos: () async => [
-          {'id': 'd1', 'txId': 't1'},
-        ],
+        getPendingUndos: () async => List<Map<String, dynamic>>.from(undoQueue),
         markBooked: (_) async {},
         markFailed: (_, _) async {},
         finishUndo: (id) async {
           finished.add(id);
           changed = true;
+          undoQueue.removeWhere((e) => e['id'] == id);
         },
       );
       expect(result.undone, 1);
@@ -225,6 +227,22 @@ void main() {
       final outbox = await db.select(db.outboxEntries).get();
       expect(outbox.single.entityId, 't1');
       expect(outbox.single.op, 'DELETE');
+    });
+
+    test('undo arriving during save deletes just-written transaction', () async {
+      final undoQueue = <Map<String, dynamic>>[];
+      final result = await drainAutoBookQueue(
+        repo: repo,
+        getPendingSaves: () async => [draft()],
+        getPendingUndos: () async => List<Map<String, dynamic>>.from(undoQueue),
+        markBooked: (id) async => undoQueue.add({'id': id, 'txId': 't1'}),
+        markFailed: (_, _) async {},
+        finishUndo: (id) async => undoQueue.removeWhere((e) => e['id'] == id),
+      );
+      expect(result.booked, 1);
+      expect(result.undone, 1);
+      expect(undoQueue, isEmpty);
+      expect((await repo.transactionById('t1'))!.deletedAt, isNotNull);
     });
 
     test('marks invalid draft or missing account/category as failed', () async {

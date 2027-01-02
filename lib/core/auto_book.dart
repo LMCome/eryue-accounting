@@ -110,25 +110,29 @@ Future<AutoBookDrainResult> drainAutoBookQueue({
   var undone = 0;
   var failed = 0;
 
-  final undos = await getPendingUndos();
-  for (final raw in undos) {
-    final draftId = raw['id']?.toString();
-    final txId = raw['txId']?.toString();
-    if (draftId == null || draftId.isEmpty) continue;
-    try {
-      if (txId != null && txId.isNotEmpty) {
-        final tx = await repo.transactionById(txId);
-        if (tx != null && tx.deletedAt == null) {
-          await repo.softDeleteTransaction(txId);
-          changed = true;
+  Future<void> handleUndos() async {
+    final undos = await getPendingUndos();
+    for (final raw in undos) {
+      final draftId = raw['id']?.toString();
+      final txId = raw['txId']?.toString();
+      if (draftId == null || draftId.isEmpty) continue;
+      try {
+        if (txId != null && txId.isNotEmpty) {
+          final tx = await repo.transactionById(txId);
+          if (tx != null && tx.deletedAt == null) {
+            await repo.softDeleteTransaction(txId);
+            changed = true;
+          }
         }
+        await finishUndo(draftId);
+        undone++;
+      } catch (_) {
+        // 撤销失败保留 undo_requested，下次回到 App 时重试
       }
-      await finishUndo(draftId);
-      undone++;
-    } catch (_) {
-      // 撤销失败保留 undo_requested，下次回到 App 时重试
     }
   }
+
+  await handleUndos();
 
   final saves = await getPendingSaves();
   if (saves.isNotEmpty) {
@@ -176,6 +180,9 @@ Future<AutoBookDrainResult> drainAutoBookQueue({
       }
     }
   }
+
+  // 入账写入期间用户点了「撤销」：原生端不会把 undo_requested 改成 booked，这里补删刚写入的交易
+  await handleUndos();
 
   if (!changed && booked == 0 && undone == 0 && failed == 0) return AutoBookDrainResult.none;
   return AutoBookDrainResult(changed: changed, booked: booked, undone: undone, failed: failed);
