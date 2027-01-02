@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_updater.dart';
+import '../../core/auto_book.dart';
 import '../../core/formatters.dart';
 import '../../core/native_bridge.dart';
 import '../../core/theme.dart';
@@ -26,6 +27,8 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
   int _index = 0;
   ProviderSubscription<AsyncValue<LedgerData>>? _ledgerSub;
   bool _openingPaymentDraft = false;
+  bool _processingAutoBooks = false;
+  bool _autoBookAgain = false;
   bool _checkingUpdate = false;
   bool _updateDialogOpen = false;
 
@@ -34,6 +37,8 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
     super.initState();
     NativeBridge.init();
     NativeBridge.onPaymentDraftOpen = (_) => _checkPendingPaymentDraft();
+    NativeBridge.onAutoBookDraft = (_) => _drainAutoBookQueue();
+    NativeBridge.onAutoBookUndo = (_) => _drainAutoBookQueue();
     WidgetsBinding.instance.addObserver(this);
     _ledgerSub = ref.listenManual<AsyncValue<LedgerData>>(ledgerDataProvider, (previous, next) {
       final data = next.valueOrNull;
@@ -43,9 +48,38 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
       _runRecurring(notify: false);
       final data = ref.read(ledgerDataProvider).valueOrNull;
       if (data != null) _syncWidgets(data);
+      _drainAutoBookQueue();
       _checkPendingPaymentDraft();
       _checkForUpdate();
     });
+  }
+
+  Future<void> _drainAutoBookQueue() async {
+    if (!mounted) return;
+    if (_processingAutoBooks) {
+      _autoBookAgain = true;
+      return;
+    }
+    _processingAutoBooks = true;
+    try {
+      do {
+        _autoBookAgain = false;
+        final result = await drainAutoBookQueue(
+          repo: ref.read(repositoryProvider),
+          getPendingSaves: NativeBridge.getAutoBookPendingSaves,
+          getPendingUndos: NativeBridge.getAutoBookPendingUndos,
+          markBooked: NativeBridge.markAutoBookBooked,
+          markFailed: NativeBridge.markAutoBookFailed,
+          finishUndo: NativeBridge.finishAutoBookUndo,
+        );
+        if (result.changed && mounted) {
+          ref.invalidate(ledgerDataProvider);
+          ref.read(syncProvider.notifier).syncNow(silent: true);
+        }
+      } while (_autoBookAgain);
+    } finally {
+      _processingAutoBooks = false;
+    }
   }
 
   Future<void> _checkForUpdate() async {
@@ -151,6 +185,8 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
 
   @override
   void dispose() {
+    if (NativeBridge.onAutoBookDraft != null) NativeBridge.onAutoBookDraft = null;
+    if (NativeBridge.onAutoBookUndo != null) NativeBridge.onAutoBookUndo = null;
     _ledgerSub?.close();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -161,6 +197,7 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
     if (state == AppLifecycleState.resumed) {
       ref.read(syncProvider.notifier).syncNow(silent: true);
       _runRecurring(notify: true);
+      _drainAutoBookQueue();
       _checkPendingPaymentDraft();
       _checkForUpdate();
     }

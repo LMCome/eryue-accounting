@@ -161,6 +161,57 @@ public final class NativeBridge implements MethodChannel.MethodCallHandler {
                     result.success(id);
                     break;
                 }
+                case "isAutoBookEnabled": {
+                    result.success(AutoBookStore.isEnabled(activity));
+                    break;
+                }
+                case "setAutoBookEnabled": {
+                    boolean enabled = Boolean.TRUE.equals(call.argument("enabled"));
+                    AutoBookStore.setEnabled(activity, enabled);
+                    result.success(true);
+                    break;
+                }
+                case "getAutoBookPendingSaves": {
+                    result.success(AutoBookStore.pendingSaves(activity).toString());
+                    break;
+                }
+                case "getAutoBookPendingUndos": {
+                    result.success(AutoBookStore.pendingUndos(activity).toString());
+                    break;
+                }
+                case "markAutoBookBooked": {
+                    String id = call.argument("id");
+                    result.success(id != null && AutoBookStore.markBooked(activity, id) != null);
+                    break;
+                }
+                case "markAutoBookFailed": {
+                    String id = call.argument("id");
+                    String error = call.argument("error");
+                    result.success(id != null && AutoBookStore.markFailed(activity, id, error) != null);
+                    break;
+                }
+                case "finishAutoBookUndo": {
+                    String id = call.argument("id");
+                    result.success(id != null && AutoBookStore.finishUndo(activity, id) != null);
+                    break;
+                }
+                case "getAutoBookLogs": {
+                    result.success(AutoBookStore.getLogs(activity).toString());
+                    break;
+                }
+                case "clearAutoBookLogs": {
+                    AutoBookStore.clearLogs(activity);
+                    result.success(true);
+                    break;
+                }
+                case "openAppSettings": {
+                    Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + activity.getPackageName()));
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    activity.startActivity(intent);
+                    result.success(true);
+                    break;
+                }
                 case "saveImageToGallery": {
                     String path = call.argument("path");
                     result.success(saveImageToGallery(path));
@@ -213,6 +264,20 @@ public final class NativeBridge implements MethodChannel.MethodCallHandler {
     public static void notifyPendingPaymentDraft(String draftId) {
         if (instance != null && draftId != null) {
             instance.channel.invokeMethod("onPaymentDraftOpen", draftId);
+        }
+    }
+
+    /** 微信支付自动记账草稿创建后，若 Flutter 引擎存活则立即通知 Dart 入账。 */
+    public static void notifyAutoBookDraft(String draftId) {
+        if (instance != null && draftId != null) {
+            instance.channel.invokeMethod("onAutoBookDraft", draftId);
+        }
+    }
+
+    /** 通知栏「撤销」后，若 Flutter 引擎存活则立即通知 Dart 删除对应交易。 */
+    public static void notifyAutoBookUndo(String draftId) {
+        if (instance != null && draftId != null) {
+            instance.channel.invokeMethod("onAutoBookUndo", draftId);
         }
     }
 

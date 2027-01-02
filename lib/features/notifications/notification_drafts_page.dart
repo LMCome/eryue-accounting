@@ -17,7 +17,9 @@ class NotificationDraftsPage extends StatefulWidget {
 class _NotificationDraftsPageState extends State<NotificationDraftsPage> with WidgetsBindingObserver {
   bool _loading = true;
   bool _accessEnabled = false;
+  bool _autoEnabled = true;
   List<Map<String, dynamic>> _drafts = const [];
+  List<Map<String, dynamic>> _logs = const [];
 
   @override
   void initState() {
@@ -39,13 +41,37 @@ class _NotificationDraftsPageState extends State<NotificationDraftsPage> with Wi
 
   Future<void> _load() async {
     final enabled = await NativeBridge.isNotificationAccessEnabled();
+    final autoEnabled = await NativeBridge.isAutoBookEnabled();
     final drafts = await NativeBridge.getNotificationDrafts();
+    final logs = await NativeBridge.getAutoBookLogs();
     if (!mounted) return;
     setState(() {
       _accessEnabled = enabled;
+      _autoEnabled = autoEnabled;
       _drafts = drafts;
+      _logs = logs;
       _loading = false;
     });
+  }
+
+  Future<void> _toggleAuto(bool value) async {
+    setState(() => _autoEnabled = value);
+    await NativeBridge.setAutoBookEnabled(value);
+    if (!mounted) return;
+    showAppSnack(context, value ? '已开启微信支付自动入账' : '已关闭自动入账，支付后将转为待确认通知');
+  }
+
+  Future<void> _openAccess() async {
+    await NativeBridge.requestNotificationPermission();
+    await NativeBridge.openNotificationAccessSettings();
+  }
+
+  Future<void> _clearLogs() async {
+    if (_logs.isEmpty) return;
+    await NativeBridge.clearAutoBookLogs();
+    await _load();
+    if (!mounted) return;
+    showAppSnack(context, '已清空识别记录');
   }
 
   String _sourceLabel(String? pkg) {
@@ -118,7 +144,7 @@ class _NotificationDraftsPageState extends State<NotificationDraftsPage> with Wi
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('通知监听记账'),
+        title: const Text('自动记账与通知'),
         actions: [
           if (_drafts.isNotEmpty) TextButton(onPressed: _clearAll, child: const Text('清空')),
         ],
@@ -148,43 +174,184 @@ class _NotificationDraftsPageState extends State<NotificationDraftsPage> with Wi
                               Text(_accessEnabled ? '通知读取已开启' : '通知读取未开启', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
                               const SizedBox(height: 2),
                               Text(
-                                _accessEnabled ? '支付后会弹出确认通知，点「记一笔」直接带入金额和商家' : '开启后识别支付通知并弹出确认通知，确认后才入账',
+                                _accessEnabled ? '支付通知到达后自动识别' : '开启后才能识别微信支付通知',
                                 style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5),
                               ),
                             ],
                           ),
                         ),
                         if (!_accessEnabled)
-                          FilledButton.tonal(
-                            onPressed: () async {
-                              await NativeBridge.requestNotificationPermission();
-                              await NativeBridge.openNotificationAccessSettings();
-                            },
-                            child: const Text('去开启'),
-                          ),
+                          FilledButton.tonal(onPressed: _openAccess, child: const Text('去开启')),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  if (_drafts.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 48),
-                      child: AppEmptyState(
-                        icon: Icons.receipt_long_rounded,
-                        title: '还没有待确认的支付通知',
-                        subtitle: '支付后下拉刷新看看',
+                  const SizedBox(height: 12),
+                  SoftCard(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                    radius: 22,
+                    child: Row(
+                      children: [
+                        const IconAvatar(icon: Icons.auto_mode_rounded, size: 42, color: AppColors.tangerine),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('微信支付自动入账', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                              SizedBox(height: 2),
+                              Text('记入零钱通 · 按商户自动分类 · 可撤销', style: TextStyle(fontSize: 11.5)),
+                            ],
+                          ),
+                        ),
+                        Switch(value: _autoEnabled, onChanged: _toggleAuto),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SoftCard(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                    radius: 22,
+                    child: Row(
+                      children: [
+                        const IconAvatar(icon: Icons.battery_charging_full_rounded, size: 42, color: AppColors.blue),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('后台保活', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                              SizedBox(height: 2),
+                              Text('允许自启动和后台运行，减少漏读', style: TextStyle(fontSize: 11.5)),
+                            ],
+                          ),
+                        ),
+                        TextButton(onPressed: NativeBridge.openAppSettings, child: const Text('去设置')),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  if (_logs.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text('最近识别 · ${_logs.length}', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w900)),
+                          ),
+                          TextButton(onPressed: _clearLogs, child: const Text('清空记录')),
+                        ],
                       ),
-                    )
-                  else ...[
+                    ),
+                    for (final log in _logs) _logCard(log, theme),
+                    const SizedBox(height: 6),
+                  ],
+                  if (_drafts.isNotEmpty) ...[
                     Padding(
                       padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
                       child: Text('待确认 · ${_drafts.length}', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w900)),
                     ),
                     for (final draft in _drafts) _draftCard(draft, theme),
                   ],
+                  if (_logs.isEmpty && _drafts.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 40),
+                      child: AppEmptyState(
+                        icon: Icons.receipt_long_rounded,
+                        title: '还没有识别记录',
+                        subtitle: '微信支付后会出现在这里，下拉刷新看看',
+                      ),
+                    ),
                 ],
               ),
             ),
+    );
+  }
+
+  (Color, String) _logBadge(String status) {
+    switch (status) {
+      case 'booked':
+        return (AppColors.green, '已自动入账');
+      case 'updated':
+        return (AppColors.green, '已合并');
+      case 'skipped':
+        return (AppColors.tangerine, '已跳过');
+      case 'undo':
+        return (AppColors.tangerine, '已撤销');
+      case 'failed':
+        return (AppColors.danger, '入账失败');
+      default:
+        return (AppColors.blue, '未计入');
+    }
+  }
+
+  Widget _logCard(Map<String, dynamic> log, ThemeData theme) {
+    final status = log['status']?.toString() ?? '';
+    final reason = log['reason']?.toString() ?? '';
+    final rawTitle = log['title']?.toString().trim() ?? '';
+    final raw = log['raw']?.toString().trim() ?? '';
+    final merchant = log['merchant']?.toString().trim() ?? '';
+    final category = log['categoryName']?.toString().trim() ?? '';
+    final amountCents = (log['amountCents'] as num?)?.toInt() ?? 0;
+    final capturedMs = (log['capturedAtMs'] as num?)?.toInt();
+    final captured = capturedMs == null ? null : DateTime.fromMillisecondsSinceEpoch(capturedMs);
+    final (color, badge) = _logBadge(status);
+    final headline = rawTitle.isNotEmpty ? rawTitle : (merchant.isNotEmpty ? merchant : '微信支付');
+    final detail = merchant.isNotEmpty && merchant != headline ? '$merchant${category.isEmpty ? '' : ' · $category'}' : reason;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SoftCard(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        radius: 22,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                IconAvatar(icon: Icons.chat_bubble_rounded, size: 36, color: color),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(headline, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5)),
+                ),
+                if (amountCents > 0) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    '-¥${formatYuan(amountCents)}',
+                    style: AppTheme.numberStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.danger),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                TagPill(label: badge, color: color, dense: true),
+                if (detail.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5)),
+                  ),
+                ],
+                if (captured != null) ...[
+                  const SizedBox(width: 6),
+                  Text(DateFormat('M月d日 HH:mm').format(captured), style: theme.textTheme.bodySmall?.copyWith(fontSize: 11)),
+                ],
+              ],
+            ),
+            if (raw.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(raw, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(fontSize: 11, height: 1.4)),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 

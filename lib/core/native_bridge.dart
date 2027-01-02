@@ -13,6 +13,8 @@ class NativeBridge {
   static bool _initialized = false;
   static VoiceResultHandler? onVoiceResult;
   static PaymentDraftHandler? onPaymentDraftOpen;
+  static PaymentDraftHandler? onAutoBookDraft;
+  static PaymentDraftHandler? onAutoBookUndo;
 
   static void init() {
     if (_initialized) return;
@@ -24,6 +26,12 @@ class NativeBridge {
       } else if (call.method == 'onPaymentDraftOpen' && call.arguments is String) {
         final id = (call.arguments as String).trim();
         if (id.isNotEmpty) onPaymentDraftOpen?.call(id);
+      } else if (call.method == 'onAutoBookDraft' && call.arguments is String) {
+        final id = (call.arguments as String).trim();
+        if (id.isNotEmpty) onAutoBookDraft?.call(id);
+      } else if (call.method == 'onAutoBookUndo' && call.arguments is String) {
+        final id = (call.arguments as String).trim();
+        if (id.isNotEmpty) onAutoBookUndo?.call(id);
       }
       return null;
     });
@@ -128,6 +136,57 @@ class NativeBridge {
       if (decoded is Map) return Map<String, dynamic>.from(decoded);
     } catch (_) {}
     return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 微信支付自动记账
+  // ---------------------------------------------------------------------------
+
+  static Future<bool> isAutoBookEnabled() async {
+    final value = await _invoke<bool>('isAutoBookEnabled');
+    return value ?? true;
+  }
+
+  static Future<void> setAutoBookEnabled(bool enabled) async {
+    await _invoke<bool>('setAutoBookEnabled', {'enabled': enabled});
+  }
+
+  static Future<List<Map<String, dynamic>>> _getJsonList(String method) async {
+    final raw = await _invoke<String>(method);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getAutoBookPendingSaves() => _getJsonList('getAutoBookPendingSaves');
+
+  static Future<List<Map<String, dynamic>>> getAutoBookPendingUndos() => _getJsonList('getAutoBookPendingUndos');
+
+  static Future<void> markAutoBookBooked(String id) async {
+    await _invoke<bool>('markAutoBookBooked', {'id': id});
+  }
+
+  static Future<void> markAutoBookFailed(String id, String error) async {
+    await _invoke<bool>('markAutoBookFailed', {'id': id, 'error': error});
+  }
+
+  static Future<void> finishAutoBookUndo(String id) async {
+    await _invoke<bool>('finishAutoBookUndo', {'id': id});
+  }
+
+  static Future<List<Map<String, dynamic>>> getAutoBookLogs() => _getJsonList('getAutoBookLogs');
+
+  static Future<void> clearAutoBookLogs() async {
+    await _invoke<bool>('clearAutoBookLogs');
+  }
+
+  static Future<void> openAppSettings() async {
+    await _invoke<bool>('openAppSettings');
   }
 
   // ---------------------------------------------------------------------------

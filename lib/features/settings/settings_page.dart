@@ -253,9 +253,9 @@ class SettingsPage extends ConsumerWidget {
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RemindersPage())),
               ),
               _MenuTile(
-                icon: Icons.notifications_active_rounded,
+                icon: Icons.auto_mode_rounded,
                 color: AppColors.tangerine,
-                title: '通知监听记账',
+                title: '自动记账与通知',
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationDraftsPage())),
               ),
               _MenuTile(
@@ -380,7 +380,7 @@ class SettingsPage extends ConsumerWidget {
           ),
           const SizedBox(height: 18),
           Center(
-            child: Text('贰月记账 v1.4.0', style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
+            child: Text('贰月记账 v1.5.0', style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
           ),
         ],
       ),
