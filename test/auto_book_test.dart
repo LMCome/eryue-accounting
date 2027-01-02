@@ -57,6 +57,7 @@ void main() {
         _acc('a2', '微信钱包', type: 'WECHAT'),
       ];
       expect(pickAutoBookAccount(withWechat, null)?.id, 'a2');
+      expect(pickAutoBookAccount(withWechat, '未指定')?.id, 'a1');
       expect(pickAutoBookAccount([], '零钱通'), isNull);
     });
   });
@@ -124,6 +125,7 @@ void main() {
       repo = LedgerRepository(db);
       await repo.saveAccount(id: 'acc1', name: '建设银行', type: 'DEBIT_CARD');
       await repo.saveAccount(id: 'acc2', name: '零钱通', type: 'WECHAT');
+      await repo.saveAccount(id: 'acc3', name: '未指定', type: 'OTHER');
       await repo.saveCategory(id: 'cat_food', name: '餐饮', type: 'EXPENSE');
       await repo.saveCategory(id: 'cat_other', name: '其他支出', type: 'EXPENSE');
       await db.delete(db.outboxEntries).go();
@@ -131,14 +133,22 @@ void main() {
 
     tearDown(() async => db.close());
 
-    Map<String, dynamic> draft({String id = 'd1', String txId = 't1', String category = '餐饮', String account = '零钱通'}) => {
+    Map<String, dynamic> draft({
+      String id = 'd1',
+      String txId = 't1',
+      String category = '餐饮',
+      String account = '零钱通',
+      String merchant = '星巴克',
+      String note = '星巴克',
+    }) =>
+        {
           'id': id,
           'txId': txId,
           'amountCents': 1250,
-          'merchant': '星巴克',
+          'merchant': merchant,
           'categoryName': category,
           'accountName': account,
-          'note': '星巴克',
+          'note': note,
           'occurredAt': '2027-01-02T10:30:00+08:00',
           'raw': '微信支付 已支付¥12.50 收款方：星巴克',
           'capturedAtMs': 1767321000000,
@@ -227,6 +237,51 @@ void main() {
       final outbox = await db.select(db.outboxEntries).get();
       expect(outbox.single.entityId, 't1');
       expect(outbox.single.op, 'DELETE');
+    });
+
+    test('updates existing transaction when cross-app merge enriches draft', () async {
+      final first = await drainAutoBookQueue(
+        repo: repo,
+        getPendingSaves: () async => [
+          draft(category: '其他支出', account: '未指定', merchant: '支付宝', note: '支付宝'),
+        ],
+        getPendingUndos: () async => const [],
+        markBooked: (_) async {},
+        markFailed: (_, _) async {},
+        finishUndo: (_) async {},
+      );
+      expect(first.booked, 1);
+      var tx = await repo.transactionById('t1');
+      expect(tx!.merchant, '支付宝');
+      expect(tx.categoryId, 'cat_other');
+      expect(tx.accountId, 'acc3');
+
+      final second = await drainAutoBookQueue(
+        repo: repo,
+        getPendingSaves: () async => [
+          draft(category: '餐饮', account: '零钱通', merchant: '淘宝', note: '淘宝'),
+        ],
+        getPendingUndos: () async => const [],
+        markBooked: (_) async {},
+        markFailed: (_, _) async {},
+        finishUndo: (_) async {},
+      );
+      expect(second.changed, isTrue);
+      expect(second.booked, 1);
+      tx = await repo.transactionById('t1');
+      expect(tx!.merchant, '淘宝');
+      expect(tx.note, '淘宝');
+      expect(tx.categoryId, 'cat_food');
+      expect(tx.accountId, 'acc2');
+      expect(tx.occurredAt, '2027-01-02T10:30:00+08:00');
+
+      final outbox = await db.select(db.outboxEntries).get();
+      expect(outbox.length, 1);
+      expect(outbox.single.entityId, 't1');
+      expect(outbox.single.op, 'UPSERT');
+      final payload = jsonDecode(outbox.single.payloadJson!) as Map<String, dynamic>;
+      expect(payload['merchant'], '淘宝');
+      expect(payload['categoryId'], 'cat_food');
     });
 
     test('undo arriving during save deletes just-written transaction', () async {

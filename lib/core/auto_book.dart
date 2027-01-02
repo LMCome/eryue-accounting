@@ -59,8 +59,10 @@ AccountRecord? pickAutoBookAccount(List<AccountRecord> accounts, String? preferr
       if (a.name == name) return a;
     }
   }
-  for (final a in pool) {
-    if (a.type == 'WECHAT') return a;
+  if (name.isEmpty || name == '零钱通' || name == '微信钱包') {
+    for (final a in pool) {
+      if (a.type == 'WECHAT') return a;
+    }
   }
   return pool.first;
 }
@@ -149,16 +151,17 @@ Future<AutoBookDrainResult> drainAutoBookQueue({
       }
       try {
         final existing = await repo.transactionById(draft.txId);
+        final account = pickAutoBookAccount(accounts, draft.accountName);
+        final category = pickAutoBookCategory(categories, draft.categoryName);
+        if (account == null || category == null) {
+          await markFailed(draftId, '缺少可用账户或支出分类');
+          failed++;
+          continue;
+        }
+        final note = draft.note.isEmpty ? (draft.merchant.isEmpty ? '微信支付' : draft.merchant) : draft.note;
+        final occurredLocal = DateTime.tryParse(draft.occurredAt) ??
+            (draft.capturedAtMs > 0 ? DateTime.fromMillisecondsSinceEpoch(draft.capturedAtMs) : DateTime.now());
         if (existing == null) {
-          final account = pickAutoBookAccount(accounts, draft.accountName);
-          final category = pickAutoBookCategory(categories, draft.categoryName);
-          if (account == null || category == null) {
-            await markFailed(draftId, '缺少可用账户或支出分类');
-            failed++;
-            continue;
-          }
-          final occurredLocal = DateTime.tryParse(draft.occurredAt) ??
-              (draft.capturedAtMs > 0 ? DateTime.fromMillisecondsSinceEpoch(draft.capturedAtMs) : DateTime.now());
           await repo.saveTransaction(
             id: draft.txId,
             type: 'EXPENSE',
@@ -167,7 +170,27 @@ Future<AutoBookDrainResult> drainAutoBookQueue({
             categoryId: category.id,
             occurredLocal: occurredLocal,
             occurredAt: draft.occurredAt,
-            note: draft.note.isEmpty ? (draft.merchant.isEmpty ? '微信支付' : draft.merchant) : draft.note,
+            note: note,
+            merchant: draft.merchant,
+            source: 'IMPORT',
+          );
+          changed = true;
+          booked++;
+        } else if (existing.deletedAt == null &&
+            (existing.merchant != draft.merchant ||
+                existing.note != note ||
+                existing.categoryId != category.id ||
+                existing.accountId != account.id)) {
+          // 原生侧跨应用合并补充了更具体的商户/分类/账户：更新同一笔交易并重新入队同步
+          await repo.saveTransaction(
+            id: draft.txId,
+            type: 'EXPENSE',
+            amountCents: draft.amountCents,
+            accountId: account.id,
+            categoryId: category.id,
+            occurredLocal: occurredLocal,
+            occurredAt: existing.occurredAt,
+            note: note,
             merchant: draft.merchant,
             source: 'IMPORT',
           );

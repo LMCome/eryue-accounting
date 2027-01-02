@@ -376,8 +376,9 @@ void main() {
     final logs = [
       {
         'capturedAtMs': DateTime(2027, 1, 2, 12, 30).millisecondsSinceEpoch,
+        'packageName': 'com.eg.android.AlipayGphone',
         'title': '',
-        'raw': '微信支付 已支付¥12.50 收款方：星巴克 支付方式：零钱通',
+        'raw': '交易提醒 你有一笔12.50元的支出 交易对象：星巴克',
         'status': 'booked',
         'reason': '已自动记账',
         'amountCents': 1250,
@@ -386,6 +387,18 @@ void main() {
       },
       {
         'capturedAtMs': DateTime(2027, 1, 2, 11, 8).millisecondsSinceEpoch,
+        'packageName': 'com.jingdong.app.mall',
+        'title': '京东',
+        'raw': '京东 订单支付成功，实付¥59.90',
+        'status': 'booked',
+        'reason': '已自动记账',
+        'amountCents': 5990,
+        'merchant': '京东',
+        'categoryName': '购物',
+      },
+      {
+        'capturedAtMs': DateTime(2027, 1, 2, 10, 20).millisecondsSinceEpoch,
+        'packageName': 'com.tencent.mm',
         'title': '微信支付',
         'raw': '微信支付 支付成功 ¥32.00',
         'status': 'skipped',
@@ -396,8 +409,9 @@ void main() {
       },
       {
         'capturedAtMs': DateTime(2027, 1, 1, 20, 15).millisecondsSinceEpoch,
-        'title': '微信支付',
-        'raw': '微信支付 收款到账¥50.00',
+        'packageName': 'com.unionpay',
+        'title': '云闪付',
+        'raw': '云闪付 收款到账¥50.00',
         'status': 'ignored',
         'reason': '排除词:收款到账',
         'amountCents': 0,
@@ -419,7 +433,7 @@ void main() {
       return null;
     });
     addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
-    await _pumpPage(tester, const NotificationDraftsPage());
+    await _pumpPage(tester, const NotificationDraftsPage(), height: 2080);
     await tester.pump(const Duration(milliseconds: 100));
     await expectLater(find.byType(NotificationDraftsPage), matchesGoldenFile('goldens/auto_book_page.png'));
   });

@@ -2,7 +2,7 @@ name: eryue_accounting
 description: "贰月记账 — 自有服务器、离线优先的个人记账 App"
 publish_to: 'none'
 
-version: 1.5.0+7
+version: 1.6.0+8
 
 environment:
   sdk: ^3.14.4

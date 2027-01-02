@@ -58,7 +58,7 @@ class _NotificationDraftsPageState extends State<NotificationDraftsPage> with Wi
     setState(() => _autoEnabled = value);
     await NativeBridge.setAutoBookEnabled(value);
     if (!mounted) return;
-    showAppSnack(context, value ? '已开启微信支付自动入账' : '已关闭自动入账，支付后将转为待确认通知');
+    showAppSnack(context, value ? '已开启 6 个 App 支付自动入账' : '已关闭自动入账，支付后将转为待确认通知');
   }
 
   Future<void> _openAccess() async {
@@ -82,6 +82,13 @@ class _NotificationDraftsPageState extends State<NotificationDraftsPage> with Wi
         return '支付宝';
       case 'com.unionpay':
         return '云闪付';
+      case 'com.jingdong.app.mall':
+      case 'com.jd.jrapp':
+        return '京东';
+      case 'com.taobao.taobao':
+        return '淘宝';
+      case 'me.ele':
+        return '淘宝闪购';
       default:
         return '支付通知';
     }
@@ -93,8 +100,14 @@ class _NotificationDraftsPageState extends State<NotificationDraftsPage> with Wi
         return AppColors.green;
       case 'com.eg.android.AlipayGphone':
         return AppColors.blue;
-      default:
+      case 'com.jingdong.app.mall':
+      case 'com.jd.jrapp':
+        return AppColors.danger;
+      case 'com.taobao.taobao':
+      case 'me.ele':
         return AppColors.tangerine;
+      default:
+        return AppColors.blue;
     }
   }
 
@@ -174,7 +187,7 @@ class _NotificationDraftsPageState extends State<NotificationDraftsPage> with Wi
                               Text(_accessEnabled ? '通知读取已开启' : '通知读取未开启', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
                               const SizedBox(height: 2),
                               Text(
-                                _accessEnabled ? '支付通知到达后自动识别' : '开启后才能识别微信支付通知',
+                                _accessEnabled ? '支付通知到达后自动识别' : '开启后才能识别支付通知',
                                 style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5),
                               ),
                             ],
@@ -187,23 +200,44 @@ class _NotificationDraftsPageState extends State<NotificationDraftsPage> with Wi
                   ),
                   const SizedBox(height: 12),
                   SoftCard(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                    padding: const EdgeInsets.fromLTRB(14, 10, 8, 12),
                     radius: 22,
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const IconAvatar(icon: Icons.auto_mode_rounded, size: 42, color: AppColors.tangerine),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('微信支付自动入账', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
-                              SizedBox(height: 2),
-                              Text('记入零钱通 · 自动分类', style: TextStyle(fontSize: 11.5)),
+                        Row(
+                          children: [
+                            const IconAvatar(icon: Icons.auto_mode_rounded, size: 42, color: AppColors.tangerine),
+                            const SizedBox(width: 12),
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('支付自动入账', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                                  SizedBox(height: 2),
+                                  Text('支持 6 个常用 App', style: TextStyle(fontSize: 11.5)),
+                                ],
+                              ),
+                            ),
+                            Switch(value: _autoEnabled, onChanged: _toggleAuto),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: const [
+                              TagPill(label: '微信', color: AppColors.green, dense: true),
+                              TagPill(label: '支付宝', color: AppColors.blue, dense: true),
+                              TagPill(label: '云闪付', color: AppColors.blue, dense: true),
+                              TagPill(label: '京东', color: AppColors.danger, dense: true),
+                              TagPill(label: '淘宝', color: AppColors.tangerine, dense: true),
+                              TagPill(label: '淘宝闪购', color: AppColors.tangerine, dense: true),
                             ],
                           ),
                         ),
-                        Switch(value: _autoEnabled, onChanged: _toggleAuto),
                       ],
                     ),
                   ),
@@ -258,7 +292,7 @@ class _NotificationDraftsPageState extends State<NotificationDraftsPage> with Wi
                       child: AppEmptyState(
                         icon: Icons.receipt_long_rounded,
                         title: '还没有识别记录',
-                        subtitle: '微信支付后会出现在这里，下拉刷新看看',
+                        subtitle: '微信、支付宝、云闪付等支付后会出现在这里',
                       ),
                     ),
                 ],
@@ -287,6 +321,7 @@ class _NotificationDraftsPageState extends State<NotificationDraftsPage> with Wi
   Widget _logCard(Map<String, dynamic> log, ThemeData theme) {
     final status = log['status']?.toString() ?? '';
     final reason = log['reason']?.toString() ?? '';
+    final pkg = log['packageName']?.toString();
     final rawTitle = log['title']?.toString().trim() ?? '';
     final raw = log['raw']?.toString().trim() ?? '';
     final merchant = log['merchant']?.toString().trim() ?? '';
@@ -295,7 +330,8 @@ class _NotificationDraftsPageState extends State<NotificationDraftsPage> with Wi
     final capturedMs = (log['capturedAtMs'] as num?)?.toInt();
     final captured = capturedMs == null ? null : DateTime.fromMillisecondsSinceEpoch(capturedMs);
     final (color, badge) = _logBadge(status);
-    final headline = rawTitle.isNotEmpty ? rawTitle : (merchant.isNotEmpty ? merchant : '微信支付');
+    final source = _sourceLabel(pkg);
+    final headline = rawTitle.isNotEmpty ? rawTitle : (merchant.isNotEmpty ? merchant : source);
     final detail = merchant.isNotEmpty && merchant != headline
         ? '$merchant${category.isEmpty ? '' : ' · $category'}'
         : ((status == 'booked' || status == 'updated') && category.isNotEmpty ? category : reason);
@@ -335,7 +371,7 @@ class _NotificationDraftsPageState extends State<NotificationDraftsPage> with Wi
                 ],
                 if (captured != null) ...[
                   const SizedBox(width: 6),
-                  Text(DateFormat('M月d日 HH:mm').format(captured), style: theme.textTheme.bodySmall?.copyWith(fontSize: 11)),
+                  Text('$source · ${DateFormat('M月d日 HH:mm').format(captured)}', style: theme.textTheme.bodySmall?.copyWith(fontSize: 10.5)),
                 ],
               ],
             ),

@@ -380,7 +380,7 @@ class SettingsPage extends ConsumerWidget {
           ),
           const SizedBox(height: 18),
           Center(
-            child: Text('贰月记账 v1.5.0', style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
+            child: Text('贰月记账 v1.6.0', style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
           ),
         ],
       ),

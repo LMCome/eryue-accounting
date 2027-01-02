@@ -41,7 +41,7 @@ final class NotificationHelper {
             }
             if (manager.getNotificationChannel(AUTO_BOOK_CHANNEL_ID) == null) {
                 NotificationChannel auto = new NotificationChannel(AUTO_BOOK_CHANNEL_ID, AUTO_BOOK_CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH);
-                auto.setDescription("微信支付成功后自动记账，并支持在通知栏一键撤销");
+                auto.setDescription("识别微信、支付宝、云闪付、京东、淘宝、淘宝闪购支付成功后自动记账，并支持通知栏一键撤销");
                 auto.enableVibration(true);
                 manager.createNotificationChannel(auto);
             }
@@ -93,6 +93,9 @@ final class NotificationHelper {
         if ("com.tencent.mm".equals(pkg)) return "微信支付";
         if ("com.eg.android.AlipayGphone".equals(pkg)) return "支付宝";
         if ("com.unionpay".equals(pkg)) return "云闪付";
+        if ("com.jingdong.app.mall".equals(pkg) || "com.jd.jrapp".equals(pkg)) return "京东";
+        if ("com.taobao.taobao".equals(pkg)) return "淘宝";
+        if ("me.ele".equals(pkg)) return "淘宝闪购";
         return "支付通知";
     }
 
